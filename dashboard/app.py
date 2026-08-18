@@ -122,11 +122,16 @@ br = st.sidebar.multiselect(
     default=brs
 )
 
+def filtro_ou_tudo(coluna, selecionados, todas_opcoes):
+    if not selecionados:
+        return pd.Series(True, index=dados.index)  # não restringe
+    return coluna.isin(selecionados)
+
 dados_filtrados = dados[
-    (dados["ano"].isin(ano)) &
-    (dados["uf"].isin(uf)) &
-    (dados["periodo_dia"].isin(periodo)) &
-    (dados["br"].isin(br))
+    filtro_ou_tudo(dados["ano"], ano, anos) &
+    filtro_ou_tudo(dados["uf"], uf, ufs) &
+    filtro_ou_tudo(dados["periodo_dia"], periodo, periodos) &
+    filtro_ou_tudo(dados["br"], br, brs)
 ]
 
 st.header("Indicadores")
@@ -327,25 +332,157 @@ st.header(
     "Apoio à Decisão"
 )
 
-if len(por_rodovia) > 0:
+st.subheader(
+    "Índice de Prioridade por Rodovia"
+)
 
-    rodovia_principal = (
-        por_rodovia.iloc[0]["br"]
+st.caption(
+    "O índice combina, para cada rodovia, valores "
+    "normalizados (0 a 1) de acidentes, mortos e "
+    "feridos, ponderados pelos pesos escolhidos "
+    "abaixo. Ele é relativo ao recorte filtrado "
+    "e serve como ferramenta de apoio à decisão, "
+    "não como medida absoluta de risco."
+)
+
+peso_col1, peso_col2, peso_col3 = st.columns(3)
+
+peso_acidentes = peso_col1.slider(
+    "Peso: Acidentes",
+    min_value=0.0,
+    max_value=5.0,
+    value=1.0,
+    step=0.1
+)
+
+peso_mortos = peso_col2.slider(
+    "Peso: Mortos",
+    min_value=0.0,
+    max_value=5.0,
+    value=1.0,
+    step=0.1
+)
+
+peso_feridos = peso_col3.slider(
+    "Peso: Feridos",
+    min_value=0.0,
+    max_value=5.0,
+    value=1.0,
+    step=0.1
+)
+
+indice_rodovia = (
+    dados_filtrados
+    .groupby("br")
+    .agg(
+        acidentes=("id", "count"),
+        mortos=("mortos", "sum"),
+        feridos=("feridos", "sum")
+    )
+    .reset_index()
+)
+
+def normalizar(serie):
+    """
+    Normaliza uma série para o intervalo 0-1
+    (min-max). Se todos os valores forem iguais
+    (amplitude zero), retorna 0 para evitar
+    divisão por zero.
+    """
+    amplitude = serie.max() - serie.min()
+
+    if amplitude == 0:
+        return serie * 0
+
+    return (serie - serie.min()) / amplitude
+
+if len(indice_rodovia) > 0:
+
+    indice_rodovia["acidentes_norm"] = normalizar(
+        indice_rodovia["acidentes"]
     )
 
-    quantidade = (
-        por_rodovia.iloc[0]["acidentes"]
+    indice_rodovia["mortos_norm"] = normalizar(
+        indice_rodovia["mortos"]
+    )
+
+    indice_rodovia["feridos_norm"] = normalizar(
+        indice_rodovia["feridos"]
+    )
+
+    soma_pesos = (
+        peso_acidentes + peso_mortos + peso_feridos
+    )
+
+    if soma_pesos == 0:
+        indice_rodovia["indice_prioridade"] = 0.0
+    else:
+        indice_rodovia["indice_prioridade"] = (
+            (
+                indice_rodovia["acidentes_norm"] * peso_acidentes
+                + indice_rodovia["mortos_norm"] * peso_mortos
+                + indice_rodovia["feridos_norm"] * peso_feridos
+            )
+            / soma_pesos
+        )
+
+    indice_rodovia = indice_rodovia.sort_values(
+        "indice_prioridade",
+        ascending=False
+    )
+
+    top_indice = indice_rodovia.head(10)
+
+    grafico_indice = px.bar(
+        top_indice,
+        x="br",
+        y="indice_prioridade",
+        title="Top 10 rodovias por índice de prioridade",
+        hover_data=["acidentes", "mortos", "feridos"]
+    )
+
+    st.plotly_chart(
+        grafico_indice,
+        use_container_width=True
+    )
+
+    st.dataframe(
+        top_indice[
+            [
+                "br",
+                "acidentes",
+                "mortos",
+                "feridos",
+                "indice_prioridade"
+            ]
+        ].rename(
+            columns={
+                "br": "Rodovia (BR)",
+                "acidentes": "Acidentes",
+                "mortos": "Mortos",
+                "feridos": "Feridos",
+                "indice_prioridade": "Índice de Prioridade"
+            }
+        ),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    rodovia_prioritaria = (
+        indice_rodovia.iloc[0]["br"]
+    )
+
+    indice_valor = (
+        indice_rodovia.iloc[0]["indice_prioridade"]
     )
 
     st.info(
-        "A BR-"
-        + str(int(rodovia_principal))
-        + " possui a maior quantidade "
-        + "de acidentes entre as "
-        + "rodovias apresentadas, "
-        + "com "
-        + str(quantidade)
-        + " ocorrências."
+        "Considerando os pesos escolhidos, a BR-"
+        + str(int(rodovia_prioritaria))
+        + " é a rodovia mais prioritária no recorte "
+        + "atual, com índice de prioridade de "
+        + f"{indice_valor:.2f}"
+        + " (escala de 0 a 1)."
     )
 
 st.caption(
