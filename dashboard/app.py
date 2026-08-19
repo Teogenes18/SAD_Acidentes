@@ -215,7 +215,7 @@ st.header(
 
 por_rodovia = (
     dados_filtrados
-    .groupby("br")
+    .groupby(["br", "uf"])
     .size()
     .reset_index(
         name="acidentes"
@@ -227,11 +227,23 @@ por_rodovia = (
     .head(10)
 )
 
+por_rodovia["br_uf"] = (
+    "BR "
+    + por_rodovia["br"].astype("Int64").astype(str)
+    + "/"
+    + por_rodovia["uf"]
+)
+
 grafico_rodovia = px.bar(
     por_rodovia,
-    x="br",
+    x="br_uf",
     y="acidentes",
-    title="Top 10 rodovias"
+    title="Top 10 rodovias",
+    labels={
+        "br_uf": "Rodovia/UF",
+        "acidentes": "Acidentes"
+    },
+    text_auto=True
 )
 
 st.plotly_chart(
@@ -373,13 +385,20 @@ peso_feridos = peso_col3.slider(
 
 indice_rodovia = (
     dados_filtrados
-    .groupby("br")
+    .groupby(["br", "uf"])
     .agg(
         acidentes=("id", "count"),
         mortos=("mortos", "sum"),
         feridos=("feridos", "sum")
     )
     .reset_index()
+)
+
+indice_rodovia["br_uf"] = (
+    "BR "
+    + indice_rodovia["br"].astype("Int64").astype(str)
+    + "/"
+    + indice_rodovia["uf"]
 )
 
 def normalizar(serie):
@@ -435,9 +454,13 @@ if len(indice_rodovia) > 0:
 
     grafico_indice = px.bar(
         top_indice,
-        x="br",
+        x="br_uf",
         y="indice_prioridade",
         title="Top 10 rodovias por índice de prioridade",
+        labels={
+            "br_uf": "Rodovia/UF",
+            "indice_prioridade": "Índice de prioridade"
+        },
         hover_data=["acidentes", "mortos", "feridos"]
     )
 
@@ -449,7 +472,7 @@ if len(indice_rodovia) > 0:
     st.dataframe(
         top_indice[
             [
-                "br",
+                "br_uf",
                 "acidentes",
                 "mortos",
                 "feridos",
@@ -457,7 +480,7 @@ if len(indice_rodovia) > 0:
             ]
         ].rename(
             columns={
-                "br": "Rodovia (BR)",
+                "br_uf": "Rodovia/UF",
                 "acidentes": "Acidentes",
                 "mortos": "Mortos",
                 "feridos": "Feridos",
@@ -469,7 +492,7 @@ if len(indice_rodovia) > 0:
     )
 
     rodovia_prioritaria = (
-        indice_rodovia.iloc[0]["br"]
+        indice_rodovia.iloc[0]["br_uf"]
     )
 
     indice_valor = (
@@ -477,8 +500,8 @@ if len(indice_rodovia) > 0:
     )
 
     st.info(
-        "Considerando os pesos escolhidos, a BR-"
-        + str(int(rodovia_prioritaria))
+        "Considerando os pesos escolhidos, a "
+        + rodovia_prioritaria
         + " é a rodovia mais prioritária no recorte "
         + "atual, com índice de prioridade de "
         + f"{indice_valor:.2f}"
